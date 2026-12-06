@@ -3,6 +3,8 @@
 # Writes the video library's (Tobira's) settings from .env into the shared /tobira folder. Runs before Tobira starts.
 set -e
 T=/etc/tobira; mkdir -p "$T"
+. /opt/classroom/protect-files.sh
+if protect_files; then STATIC_AUTH=true; else STATIC_AUTH=false; fi
 : "${VIDEO_URL:?}" "${OPENCAST_URL:?}" "${ADMIN_PASSWORD:?}" "${TOBIRA_DB_PASSWORD:?}" "${MEILI_KEY:?}" "${LIBRARY_TRUSTED_KEY:?}"
 NAME="${INSTITUTION_NAME:-Classroom Video}"
 COLOR="${THEME_COLOR:-#2c6aa0}"
@@ -92,6 +94,7 @@ port = 3080
 
 [auth]
 trusted_external_key = "${LIBRARY_TRUSTED_KEY}"
+auth_static_files = ${STATIC_AUTH}
 ${AUTH}
 
 [auth.jwt]

@@ -38,6 +38,14 @@ cat >> "$ORG" <<EOF
 prop.org.opencastproject.admin.help.documentation.url=https://github.com/data-lab01/classroom-video/tree/main/docs
 EOF
 
+. /opt/classroom/protect-files.sh
+if protect_files; then
+  log "video files: protected by sign-in"
+else
+  log "video files: open by their (unguessable) address, as VIDEO_HOST has no trusted certificate"
+  echo "authentication.required = false" >> "$E/org.opencastproject.fsresources.StaticResourceServlet.cfg"
+fi
+
 # --- Video library (Tobira) signs people in to Studio, the editor and protected videos with short-lived tokens ---
 SEC="$E/security/mh_default_org.xml"
 sed -i 's|<!-- <property name="jwksUrl" value="https://replace-me.invalid/.well-known/jwks.json" /> -->|<property name="jwksUrl" value="http://localhost:3080/.well-known/jwks.json" />|' "$SEC"

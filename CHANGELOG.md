@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 -- 2026-12
+- Thumbnails and videos no longer fail to load on servers reached by an IP address or `localhost`. Browsers refuse
+  the library's sign-in helper for video files without a trusted certificate. New setting
+  `VIDEO_FILE_PROTECTION=auto` keeps files protected on a domain name, and opens them by their long random address
+  on an IP address (pages, search and "who may watch" still apply). See the admin guide.
+
 ## 1.0.0 -- 2026-12
 First release.
 - **Opencast 21.1**: lecture capture and processing, Opencast Studio (record screen and camera in the browser),

@@ -17,7 +17,7 @@
 # =====================================================================
 set -euo pipefail
 
-KIT_VERSION="1.0.0"
+KIT_VERSION="1.0.1"
 KIT_URL="https://github.com/data-lab01/classroom-video/archive/refs/tags/v${KIT_VERSION}.tar.gz"
 DIR="/opt/classroom-video"
 NAME=""; HOST=""; OCHOST=""; ADMIN=""; ASSUME_YES=0

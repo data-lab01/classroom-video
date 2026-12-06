@@ -50,6 +50,13 @@ interface (*Organization > Users*) to edit any account by hand, and in the libra
   lets you add text, videos, a series or a playlist, and sub-pages (for faculties or departments). Lecturers may
   edit the pages under Courses.
 
+## Domain name or IP address?
+Use a **domain name** for real use. With one, the server gets a trusted certificate and video files can only be
+fetched by people allowed to watch them. With an **IP address** the certificate is self-made: everyone sees a
+warning once, and browsers won't run the library's sign-in helper for video files. So with an IP address
+(`VIDEO_FILE_PROTECTION=auto`) files open by their long random address instead. Pages, search, course lists and
+"who may watch" still apply, but someone who copies a file's address can pass it on.
+
 ## Look and feel
 - Logo: put `logo.svg` or `logo.png` in `branding/`, then `./manage.sh apply`.
 - `INSTITUTION_NAME` and `THEME_COLOR` in `.env`, then `./manage.sh apply`.
@@ -87,6 +94,7 @@ Processing (transcoding) uses all CPU cores; watching uses little. Opencast also
 | Problem | Fix |
 |---|---|
 | Library works, but upload or record says it can't reach the server | Port 8443 (or the `OPENCAST_HOST` name) is blocked or has no DNS record |
+| "Failed to load thumbnail" with an IP address | Run `./manage.sh apply` (older settings); see *Domain name or IP address?* |
 | Certificate warning | Normal with an IP address; with a domain, check its DNS points here and ports 80/443 are open |
 | A new video does not appear | It is still processing (Opencast admin > Events); course pages appear about a minute after the series is created |
 | A student can't see a course | Check the series' access policy includes *Students* or *Logged in users* |

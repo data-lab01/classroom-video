@@ -39,7 +39,7 @@ Everything comes from Docker Hub. Two commands:
 
 ```bash
 # 1. Get the deployment kit out of the image
-sudo docker run --rm -v /opt/classroom-video:/kit wamarobert/classroom-video:1.0.0 get-kit
+sudo docker run --rm -v /opt/classroom-video:/kit wamarobert/classroom-video:1.0.1 get-kit
 
 # 2. Run the installer (it asks for the institution name and web address)
 sudo bash /opt/classroom-video/install.sh
@@ -116,8 +116,8 @@ Moodle courses can show their videos too: [docs/MOODLE.md](docs/MOODLE.md).
 ## What is inside
 | Service | Image |
 |---|---|
-| Opencast 21.1 (all-in-one) with the Classroom setup | `wamarobert/classroom-video:1.0.0` |
-| OpenSearch 3 with the ICU plugin (Opencast's index) | `wamarobert/classroom-video:1.0.0-search` |
+| Opencast 21.1 (all-in-one) with the Classroom setup | `wamarobert/classroom-video:1.0.1` |
+| OpenSearch 3 with the ICU plugin (Opencast's index) | `wamarobert/classroom-video:1.0.1-search` |
 | Tobira 4.3 video library, with PostgreSQL 17 and Meilisearch | `ghcr.io/elan-ev/tobira`, `postgres`, `getmeili/meilisearch` |
 | MariaDB 11.4 (Opencast's database) | `mariadb` |
 | Caddy 2 (HTTPS) | `caddy` |
