@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# Classroom Video -- packaged by Robert Bakyayita
+# Accounts for the video library when single sign-on is not used. Runs inside the Opencast container:
+#   classroom-users add <student|lecturer|admin>   (reads "id[,Full Name[,email]]" lines on stdin; prints CSV)
+#   classroom-users reset <username> | remove <username> | list
+#   classroom-users slips <title>                  (reads the CSV from "add" on stdin; prints printable HTML)
+import base64, csv, html, io, json, os, secrets, sys, urllib.error, urllib.parse, urllib.request
+
+OC = "http://localhost:8080"
+AUTH = "Basic " + base64.b64encode(
+    f"{os.environ['ORG_OPENCASTPROJECT_SECURITY_ADMIN_USER']}:{os.environ['ORG_OPENCASTPROJECT_SECURITY_ADMIN_PASS']}".encode()).decode()
+ROLES = {
+    "student": ["ROLE_STUDENT"],
+    "lecturer": ["ROLE_LECTURER", "ROLE_STUDIO", "ROLE_UI_EVENTS_EDITOR_VIEW", "ROLE_UI_EVENTS_EDITOR_EDIT"],
+    "admin": ["ROLE_ADMIN", "ROLE_ADMIN_UI", "ROLE_LECTURER", "ROLE_STUDIO"],
+}
+SAFE = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def call(method, path, data=None):
+    body = urllib.parse.urlencode(data).encode() if data else None
+    req = urllib.request.Request(OC + path, data=body, method=method, headers={"Authorization": AUTH})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace")
+
+
+def password():
+    return "-".join("".join(secrets.choice(SAFE) for _ in range(4)) for _ in range(3))
+
+
+def get_user(u):
+    s, b = call("GET", f"/admin-ng/users/{urllib.parse.quote(u)}.json")
+    return json.loads(b) if s == 200 else None
+
+
+def role_of(names):
+    for r in ("admin", "lecturer", "student"):
+        if ROLES[r][0] in names:
+            return r
+    return "other"
+
+
+def add(kind):
+    domain = os.environ.get("EMAIL_DOMAIN", "")
+    out = csv.writer(sys.stdout, lineterminator="\n")
+    out.writerow(["username", "password", "name", "role", "status"])
+    for line in sys.stdin:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in next(csv.reader([line]))]
+        u = parts[0]
+        name = parts[1] if len(parts) > 1 and parts[1] else u
+        email = parts[2] if len(parts) > 2 and parts[2] else (f"{u}@{domain}" if domain and "@" not in u else (u if "@" in u else ""))
+        if get_user(u):
+            out.writerow([u, "", name, kind, "exists (unchanged)"])
+            continue
+        p = password()
+        s, b = call("POST", "/admin-ng/users", {"username": u, "password": p, "name": name, "email": email,
+                    "roles": json.dumps([{"name": r, "type": "INTERNAL"} for r in ROLES[kind]])})
+        out.writerow([u, p if s in (200, 201) else "", name, kind, "created" if s in (200, 201) else f"FAILED ({s})"])
+
+
+def reset(u):
+    d = get_user(u)
+    if not d:
+        sys.exit(f"No account called {u}")
+    p = password()
+    roles = [{"name": r["name"], "type": "INTERNAL"} for r in d.get("roles", []) if not r["name"].startswith("ROLE_USER")]
+    s, _ = call("PUT", f"/admin-ng/users/{urllib.parse.quote(u)}.json",
+                {"password": p, "name": d.get("name", u), "email": d.get("email", ""), "roles": json.dumps(roles)})
+    if s != 200:
+        sys.exit(f"Could not reset the password ({s})")
+    print(f"New password for {u}: {p}")
+
+
+def remove(u):
+    if u == os.environ["ORG_OPENCASTPROJECT_SECURITY_ADMIN_USER"]:
+        sys.exit("The main administrator account cannot be removed.")
+    s, _ = call("DELETE", f"/admin-ng/users/{urllib.parse.quote(u)}.json")
+    print(f"Removed {u}" if s in (200, 204) else f"Could not remove {u} ({s})")
+
+
+def list_users():
+    off, out = 0, csv.writer(sys.stdout, lineterminator="\n")
+    out.writerow(["username", "name", "role"])
+    while True:
+        s, b = call("GET", f"/admin-ng/users/users.json?limit=100&offset={off}")
+        rows = json.loads(b).get("results", []) if s == 200 else []
+        for r in rows:
+            if r.get("provider") in ("opencast", "system") and r.get("username") != os.environ.get("ORG_OPENCASTPROJECT_SECURITY_DIGEST_USER"):
+                out.writerow([r["username"], r.get("name", ""), role_of([x["name"] for x in r.get("roles", [])])])
+        if len(rows) < 100:
+            break
+        off += 100
+
+
+def slips(title):
+    url = os.environ.get("VIDEO_URL", "")
+    rows = [r for r in csv.DictReader(io.StringIO(sys.stdin.read())) if r.get("password")]
+    cards = "".join(f"""<div class="slip"><h2>{html.escape(title)} Video</h2>
+<p class="who">{html.escape(r['name'])}</p>
+<table><tr><td>Web address</td><td><b>{html.escape(url)}</b></td></tr>
+<tr><td>Username</td><td><b>{html.escape(r['username'])}</b></td></tr>
+<tr><td>Password</td><td><b class="pw">{html.escape(r['password'])}</b></td></tr></table>
+<p class="note">Open the web address, click <b>Log in</b> and use these details. Keep this slip private.</p></div>""" for r in rows)
+    print(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Video logins</title><style>
+body{{font-family:Helvetica,Arial,sans-serif;margin:10mm}} .slip{{border:1px dashed #888;padding:6mm;margin:0 0 6mm;
+page-break-inside:avoid;width:170mm}} h2{{margin:0 0 2mm;font-size:15pt}} .who{{margin:0 0 3mm;font-size:12pt}}
+td{{padding:1mm 4mm 1mm 0;font-size:11pt}} .pw{{font-family:Menlo,Consolas,monospace;font-size:13pt}}
+.note{{font-size:9pt;color:#444;margin:3mm 0 0}}</style></head><body>{cards}</body></html>""")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:] or ["help"]
+    if a[0] == "add" and len(a) > 1 and a[1] in ROLES:
+        add(a[1])
+    elif a[0] == "reset" and len(a) > 1:
+        reset(a[1])
+    elif a[0] == "remove" and len(a) > 1:
+        remove(a[1])
+    elif a[0] == "list":
+        list_users()
+    elif a[0] == "slips":
+        slips(a[1] if len(a) > 1 else "")
+    else:
+        print(__doc__ or "usage: classroom-users add|reset|remove|list|slips")

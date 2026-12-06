@@ -1,0 +1,11 @@
+#!/bin/bash
+# Copies the deployment kit to /kit (mount a host folder there):
+#   docker run --rm -v /opt/classroom-video:/kit wamarobert/classroom-video:1.0.0 get-kit
+set -e
+[ -d /kit ] || { echo "Mount a folder at /kit, for example: -v /opt/classroom-video:/kit"; exit 1; }
+if [ -f /kit/.env ]; then keep=1; fi
+cp -r /opt/classroom/kit/. /kit/
+chmod +x /kit/install.sh /kit/manage.sh
+echo "Classroom Video kit copied to the folder you mounted."
+[ -n "${keep:-}" ] && echo "Your existing .env was kept."
+echo "Next:  sudo bash <that folder>/install.sh"

@@ -1,0 +1,7 @@
+.env
+logins/
+backups/
+.home-page-created
+video/kit/
+branding/logo.*
+.DS_Store

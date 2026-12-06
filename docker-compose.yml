@@ -1,0 +1,278 @@
+# Classroom Video -- packaged by Robert Bakyayita
+# You should NOT need to edit this file. Put your settings in .env
+x-video-env: &video-env
+  INSTITUTION_NAME: "${INSTITUTION_NAME:?Set INSTITUTION_NAME in .env}"
+  VIDEO_URL: "https://${VIDEO_HOST:?Set VIDEO_HOST in .env}"
+  OPENCAST_URL: "https://${OPENCAST_HOST:?Set OPENCAST_HOST in .env}"
+  ADMIN_USER: admin
+  ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run install.sh, or set ADMIN_PASSWORD in .env}"
+  EMAIL_DOMAIN: "${EMAIL_DOMAIN:-}"
+  TIMEZONE: "${TIMEZONE:-Africa/Kampala}"
+
+services:
+  # Holds the shared network for Opencast, the web server and the video library, and publishes the ports.
+  # It never changes, so any of them can restart or be updated without cutting the others off.
+  network:
+    image: registry.k8s.io/pause:3.10
+    container_name: classroom-video-net
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+      - "8443:8443"
+    networks: [video]
+
+  opencast:
+    image: ${IMAGE:-wamarobert/classroom-video}:${VERSION:-1.0.0}
+    container_name: classroom-video
+    restart: unless-stopped
+    stop_grace_period: 60s
+    depends_on:
+      opencast-db: {condition: service_healthy}
+      opencast-search: {condition: service_healthy}
+    network_mode: "service:network"
+    environment:
+      <<: *video-env
+      ORG_OPENCASTPROJECT_SERVER_URL: http://localhost:8080
+      ORG_OPENCASTPROJECT_ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ORG_OPENCASTPROJECT_SECURITY_ADMIN_USER: admin
+      ORG_OPENCASTPROJECT_SECURITY_ADMIN_PASS: "${ADMIN_PASSWORD}"
+      ORG_OPENCASTPROJECT_SECURITY_DIGEST_USER: opencast_system_account
+      ORG_OPENCASTPROJECT_SECURITY_DIGEST_PASS: "${SYSTEM_PASSWORD:?Run install.sh, or set SYSTEM_PASSWORD in .env}"
+      ORG_OPENCASTPROJECT_DB_VENDOR: MariaDB
+      ORG_OPENCASTPROJECT_DB_JDBC_URL: jdbc:mariadb://opencast-db/opencast?useMysqlMetadata=true
+      ORG_OPENCASTPROJECT_DB_JDBC_USER: opencast
+      ORG_OPENCASTPROJECT_DB_JDBC_PASS: "${DB_PASSWORD:?Run install.sh, or set DB_PASSWORD in .env}"
+      OPENSEARCH_SERVER_HOST: opencast-search
+      LTI_KEY: "${LTI_KEY:-}"
+      LTI_SECRET: "${LTI_SECRET:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+    volumes:
+      - opencast-data:/data
+      - caddy-data:/caddy-data:ro   # trusts the web server's own certificate on test and IP-address installs
+
+  opencast-db:
+    image: mariadb:11.4
+    container_name: classroom-video-db
+    restart: unless-stopped
+    command: ["--wait_timeout=28800", "--max_allowed_packet=64M"]
+    environment:
+      MARIADB_ROOT_PASSWORD: "${DB_ROOT_PASSWORD:?Run install.sh, or set DB_ROOT_PASSWORD in .env}"
+      MARIADB_DATABASE: opencast
+      MARIADB_USER: opencast
+      MARIADB_PASSWORD: "${DB_PASSWORD}"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - opencast-db:/var/lib/mysql
+    networks: [video]
+
+  opencast-search:
+    image: ${IMAGE:-wamarobert/classroom-video}:${VERSION:-1.0.0}-search
+    container_name: classroom-video-search
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: "-Xms${SEARCH_MEMORY:-1g} -Xmx${SEARCH_MEMORY:-1g}"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_SECURITY_PLUGIN: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health | grep -qv '\"status\":\"red\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - opencast-search:/usr/share/opensearch/data
+    networks: [video]
+
+  # Video library (Tobira). It shares Opencast's network so the two talk privately on localhost.
+  library-config:
+    image: ${IMAGE:-wamarobert/classroom-video}:${VERSION:-1.0.0}
+    container_name: classroom-video-library-config
+    command: ["render-tobira"]
+    restart: "no"
+    environment:
+      <<: *video-env
+      AUTH_MODE: "${AUTH_MODE:-local}"
+      THEME_COLOR: "${THEME_COLOR:-#2c6aa0}"
+      TOBIRA_DB_PASSWORD: "${LIBRARY_DB_PASSWORD:?Run install.sh, or set LIBRARY_DB_PASSWORD in .env}"
+      MEILI_KEY: "${LIBRARY_SEARCH_KEY:?Run install.sh, or set LIBRARY_SEARCH_KEY in .env}"
+      LIBRARY_TRUSTED_KEY: "${LIBRARY_TRUSTED_KEY:?Run install.sh, or set LIBRARY_TRUSTED_KEY in .env}"
+    volumes:
+      - library-config:/etc/tobira
+      - ./branding:/branding:ro
+    networks: [video]
+
+  library:
+    image: ghcr.io/elan-ev/tobira:v4.3
+    container_name: classroom-video-library
+    restart: unless-stopped
+    command: ["serve"]
+    network_mode: "service:network"
+    environment:
+      TOBIRA_CONFIG_PATH: /etc/tobira/config.toml
+    depends_on:
+      library-config: {condition: service_completed_successfully, restart: true}
+      library-db: {condition: service_healthy}
+      library-search: {condition: service_started}
+      opencast: {condition: service_started}
+    volumes:
+      - library-config:/etc/tobira:ro
+
+  library-worker:
+    image: ghcr.io/elan-ev/tobira:v4.3
+    container_name: classroom-video-library-worker
+    restart: unless-stopped
+    command: ["worker"]
+    network_mode: "service:network"
+    environment:
+      TOBIRA_CONFIG_PATH: /etc/tobira/config.toml
+    depends_on:
+      library-config: {condition: service_completed_successfully, restart: true}
+      library: {condition: service_started}
+    volumes:
+      - library-config:/etc/tobira:ro
+
+  # Gives every series (course) its own page under "Courses" so students can find its videos
+  course-pages:
+    image: ${IMAGE:-wamarobert/classroom-video}:${VERSION:-1.0.0}
+    container_name: classroom-video-course-pages
+    restart: unless-stopped
+    command: ["course-pages"]
+    network_mode: "service:network"
+    environment:
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD}"
+      LIBRARY_TRUSTED_KEY: "${LIBRARY_TRUSTED_KEY}"
+      COURSE_PAGES: "${COURSE_PAGES:-auto}"
+    depends_on:
+      library: {condition: service_started}
+    volumes:
+      - library-config:/etc/tobira
+
+  library-db:
+    image: postgres:17
+    container_name: classroom-video-library-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tobira
+      POSTGRES_DB: tobira
+      POSTGRES_PASSWORD: "${LIBRARY_DB_PASSWORD}"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tobira"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - library-db:/var/lib/postgresql/data
+    networks: [video]
+
+  library-search:
+    image: getmeili/meilisearch:v1.59.0
+    container_name: classroom-video-library-search
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: "${LIBRARY_SEARCH_KEY}"
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - library-search:/meili_data
+    networks: [video]
+
+  # ---- Single sign-on through Classroom Identity (only when AUTH_MODE=sso; see docs/SINGLE-SIGN-ON.md) ----
+  sso-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    container_name: classroom-video-sso
+    profiles: [sso]
+    restart: unless-stopped
+    environment:
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: "${SSO_LABEL:-University login}"
+      OAUTH2_PROXY_OIDC_ISSUER_URL: "${SSO_ISSUER_URL:-}"
+      OAUTH2_PROXY_CLIENT_ID: "${SSO_CLIENT_ID:-video}"
+      OAUTH2_PROXY_CLIENT_SECRET: "${SSO_CLIENT_SECRET:-}"
+      OAUTH2_PROXY_COOKIE_SECRET: "${SSO_COOKIE_SECRET:-}"
+      OAUTH2_PROXY_REDIRECT_URL: "https://${VIDEO_HOST}/oauth2/callback"
+      OAUTH2_PROXY_HTTP_ADDRESS: "0.0.0.0:4180"
+      OAUTH2_PROXY_UPSTREAMS: "static://202"
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_SCOPE: "${SSO_SCOPE:-openid profile email roles}"
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: roles
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_PASS_ACCESS_TOKEN: "true"
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_TRUSTED_PROXY_IPS: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_EXPIRE: "168h"
+      OAUTH2_PROXY_WHITELIST_DOMAINS: "${VIDEO_HOST}"
+      OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY: "${SSO_SKIP_TLS_VERIFY:-false}"
+      # Sessions are kept on the server, so the browser cookie stays small
+      OAUTH2_PROXY_SESSION_STORE_TYPE: redis
+      OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://classroom-video-sso-sessions:6379
+    depends_on: [sso-sessions]
+    networks: [video]
+
+  sso-sessions:
+    image: redis:7.4
+    container_name: classroom-video-sso-sessions
+    profiles: [sso]
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1"]
+    volumes:
+      - sso-sessions:/data
+    networks: [video]
+
+  sso-helper:
+    image: ${IMAGE:-wamarobert/classroom-video}:${VERSION:-1.0.0}
+    container_name: classroom-video-sso-helper
+    profiles: [sso]
+    restart: unless-stopped
+    command: ["tobira-auth"]
+    network_mode: "service:network"
+    environment:
+      SSO_LECTURER_ROLES: "${SSO_LECTURER_ROLES:-lecturer,staff}"
+      SSO_ADMIN_ROLES: "${SSO_ADMIN_ROLES:-video-admin}"
+      OAUTH2_PROXY_URL: http://classroom-video-sso:4180
+    depends_on:
+      opencast: {condition: service_started}
+
+  caddy:
+    image: caddy:2
+    container_name: classroom-video-caddy
+    restart: unless-stopped
+    # Shares the network with Opencast, so Opencast reaches its own public address without leaving the server
+    network_mode: "service:network"
+    environment:
+      VIDEO_HOST: ${VIDEO_HOST}
+      OPENCAST_HOST: ${OPENCAST_HOST}
+      LAN_IP: ${LAN_IP:-localhost}
+      INSTITUTION_NAME: ${INSTITUTION_NAME}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./opencast-login.html:/srv/opencast-login/opencast-login.html:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [opencast]
+
+volumes:
+  opencast-data:
+  opencast-db:
+  opencast-search:
+  library-config:
+  library-db:
+  library-search:
+  caddy-data:
+  caddy-config:
+  sso-sessions:
+
+networks:
+  video:
+    name: classroom-video

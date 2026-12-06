@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · {{env "INSTITUTION_NAME"}} Video</title>
+<!-- Classroom Video -- packaged by Robert Bakyayita. Sign-in page for Opencast (recording, editor, administration). -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         font-family: "Open Sans", Helvetica, Arial, sans-serif; background: #f2f4f7; color: #222; }
+  .card { background: #fff; width: 400px; max-width: 92vw; padding: 36px 36px 28px; border-radius: 10px;
+          box-shadow: 0 2px 14px rgba(0,0,0,.08); }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .brand svg { flex: none; }
+  .brand b { font-size: 18px; line-height: 1.25; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 18px; color: #555; }
+  label { display: block; font-size: 13px; margin: 0 0 5px; color: #444; }
+  input[type=text], input[type=password] { width: 100%; padding: 10px 12px; font-size: 15px; border: 1px solid #c8ccd2;
+          border-radius: 6px; margin-bottom: 14px; }
+  input:focus { outline: 2px solid #2c6aa0; border-color: #2c6aa0; }
+  .remember { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 2px 0 18px; }
+  button { width: 100%; padding: 11px; font-size: 15px; font-weight: 600; color: #fff; background: #2c6aa0;
+           border: 0; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #245a88; }
+  .error { display: none; background: #fdecea; color: #a12b1f; padding: 9px 12px; border-radius: 6px; font-size: 14px;
+           margin-bottom: 14px; }
+  .note { font-size: 13px; color: #555; margin: 20px 0 0; line-height: 1.5; border-top: 1px solid #eee; padding-top: 14px; }
+  .note a { color: #2c6aa0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand">
+    <svg width="44" height="44" viewBox="0 0 64 64"><rect x="2" y="6" width="60" height="52" rx="12" fill="#2c6aa0"/><path d="M25 19 L46 32 L25 45 Z" fill="#fff"/></svg>
+    <b>{{env "INSTITUTION_NAME"}}<br>Video</b>
+  </div>
+  <h1>Recording studio, video editor and administration</h1>
+  <div class="error" id="error">Wrong username or password. Please try again.</div>
+  <form action="/j_spring_security_check" method="POST">
+    <label for="username">Username</label>
+    <input name="j_username" type="text" id="username" autocomplete="username" autofocus>
+    <label for="password">Password</label>
+    <input name="j_password" type="password" id="password" autocomplete="current-password">
+    <div class="remember"><input type="checkbox" id="remember" name="remember-me" checked><label for="remember" style="margin:0">Keep me logged in</label></div>
+    <button type="submit">Log in</button>
+  </form>
+  <p class="note">Watching lectures, uploading and recording are easiest from the
+    <a href="https://{{env "VIDEO_HOST"}}/">video library</a>: log in there, and it opens the recording studio and
+    editor for you.</p>
+</div>
+<script>if (new URLSearchParams(location.search).has('error')) document.getElementById('error').style.display = 'block';</script>
+</body>
+</html>

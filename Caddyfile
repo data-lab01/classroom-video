@@ -1,0 +1,54 @@
+{
+	# Browsers send no hostname when connecting to a bare IP; use the IP's certificate then.
+	default_sni {$LAN_IP:localhost}
+}
+
+# Video library for students and lecturers (Tobira)
+{$VIDEO_HOST} {
+	encode gzip
+	handle /oauth2/* {
+		reverse_proxy classroom-video-sso:4180
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3080
+	}
+	# The library signs people in to Opencast Studio and the editor through a form that Opencast then forwards
+	# to Studio; browsers check that forward too, so allow the whole Opencast address, not just the first step.
+	header >Content-Security-Policy "form-action " "form-action https://{$OPENCAST_HOST} "
+
+}
+
+# Opencast: recording (Studio), the editor, uploads, the video files and the admin interface
+{$OPENCAST_HOST} {
+	request_body {
+		max_size 20GB
+	}
+	# The library's uploader sends videos straight to Opencast from the browser
+	@cors header Origin https://{$VIDEO_HOST}
+	header @cors Access-Control-Allow-Origin "https://{$VIDEO_HOST}"
+	header @cors Access-Control-Allow-Credentials "true"
+	header @cors Access-Control-Allow-Headers "Authorization, Content-Type"
+	header @cors Access-Control-Allow-Methods "GET, POST, PUT, OPTIONS"
+	@preflight {
+		method OPTIONS
+		header Origin https://{$VIDEO_HOST}
+	}
+	respond @preflight 204
+	# Sign-in page with the institution's name (Opencast's own says "Welcome to Opencast")
+	handle /login.html {
+		root * /srv/opencast-login
+		rewrite * /opencast-login.html
+		templates
+		file_server
+	}
+	redir / /admin-ui/index.html
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Forwarded-Proto https
+		# Some of Opencast's own redirects say http://; this site is only served over https
+		header_down Location "^http://{$OPENCAST_HOST}/" "https://{$OPENCAST_HOST}/"
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}
